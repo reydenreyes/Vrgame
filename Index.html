@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Arm Swing Arena</title>
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<script>
+// Arm-swing locomotion: while grip is held, moving the hand moves the rig the opposite way.
+AFRAME.registerComponent('arm-swing', {
+  schema: { hand: {type: 'string', default: 'left'} },
+  init: function () {
+    this.gripping = false;
+    this.last = new THREE.Vector3();
+    this.cur = new THREE.Vector3();
+    this.rig = document.querySelector('#rig');
+    this.el.addEventListener('gripdown', () => {
+      this.gripping = true;
+      this.el.object3D.getWorldPosition(this.last);
+    });
+    this.el.addEventListener('gripup', () => { this.gripping = false; });
+  },
+  tick: function () {
+    if (!this.gripping) return;
+    this.el.object3D.getWorldPosition(this.cur);
+    const dx = this.cur.x - this.last.x;
+    const dz = this.cur.z - this.last.z;
+    const p = this.rig.object3D.position;
+    p.x -= dx * 2;
+    p.z -= dz * 2;
+    // keep inside the arena
+    p.x = Math.max(-9, Math.min(9, p.x));
+    p.z = Math.max(-9, Math.min(9, p.z));
+    this.el.object3D.getWorldPosition(this.last);
+  }
+});
+
+// Punch detection: a bot takes damage when a fast-moving fist touches it.
+AFRAME.registerComponent('fist', {
+  init: function () {
+    this.last = new THREE.Vector3();
+    this.cur = new THREE.Vector3();
+    this.botPos = new THREE.Vector3();
+    this.cool = 0;
+  },
+  tick: function (time, dt) {
+    this.el.object3D.getWorldPosition(this.cur);
+    const speed = this.cur.distanceTo(this.last) / (dt / 1000);
+    this.last.copy(this.cur);
+    this.cool -= dt;
+    if (speed < 2.5 || this.cool > 0) return;
+    document.querySelectorAll('.bot').forEach(bot => {
+      bot.object3D.getWorldPosition(this.botPos);
+      if (this.botPos.distanceTo(this.cur) < 0.6) {
+        bot.components.bot.hit(speed);
+        this.cool = 300;
+      }
+    });
+  }
+});
+
+// Bot: chases the player, has health, gets knocked back when hit.
+AFRAME.registerComponent('bot', {
+  init: function () {
+    this.health = 3;
+    this.vel = new THREE.Vector3();
+    this.playerPos = new THREE.Vector3();
+  },
+  hit: function (speed) {
+    this.health -= 1;
+    const dir = new THREE.Vector3();
+    this.el.object3D.getWorldPosition(dir);
+    this.playerPos.set(0, 0, 0);
+    document.querySelector('#head').object3D.getWorldPosition(this.playerPos);
+    dir.sub(this.playerPos).setY(0).normalize();
+    this.vel.copy(dir.multiplyScalar(4));
+    this.el.setAttribute('color', '#ffffff');
+    setTimeout(() => this.el.setAttribute('color', '#c0392b'), 120);
+    if (this.health <= 0) {
+      this.el.parentNode.removeChild(this.el);
+      window.checkWin();
+    }
+  },
+  tick: function (time, dt) {
+    const s = dt / 1000;
+    const pos = this.el.object3D.position;
+    document.querySelector('#head').object3D.getWorldPosition(this.playerPos);
+    const toPlayer = new THREE.Vector3(this.playerPos.x - pos.x, 0, this.playerPos.z - pos.z);
+    if (toPlayer.length() > 1.2) {
+      toPlayer.normalize().multiplyScalar(0.8 * s);
+      pos.add(toPlayer);
+    }
+    pos.addScaledVector(this.vel, s);
+    this.vel.multiplyScalar(0.9);
+  }
+});
+
+window.checkWin = function () {
+  if (document.querySelectorAll('.bot').length === 0) {
+    document.querySelector('#msg').setAttribute('value', 'YOU WIN!');
+  }
+};
+</script>
+</head>
+<body>
+<a-scene>
+  <a-plane rotation="-90 0 0" width="20" height="20" color="#2c3e50"></a-plane>
+  <a-sky color="#87ceeb"></a-sky>
+
+  <a-box position="0 1 -10" width="20" height="2" depth="0.3" color="#7f8c8d"></a-box>
+  <a-box position="0 1 10" width="20" height="2" depth="0.3" color="#7f8c8d"></a-box>
+  <a-box position="-10 1 0" width="0.3" height="2" depth="20" color="#7f8c8d"></a-box>
+  <a-box position="10 1 0" width="0.3" height="2" depth="20" color="#7f8c8d"></a-box>
+
+  <a-text id="msg" value="Punch the bots!" position="0 3 -5" align="center" width="10"></a-text>
+
+  <a-entity id="rig" position="0 0 0">
+    <a-entity id="head" camera look-controls position="0 1.6 0"></a-entity>
+    <a-entity id="left" oculus-touch-controls="hand: left" arm-swing="hand: left" fist>
+      <a-sphere radius="0.08" color="#f1c40f"></a-sphere>
+    </a-entity>
+    <a-entity id="right" oculus-touch-controls="hand: right" arm-swing="hand: right" fist>
+      <a-sphere radius="0.08" color="#f1c40f"></a-sphere>
+    </a-entity>
+  </a-entity>
+
+  <a-sphere class="bot" bot position="-5 1 -6" radius="0.5" color="#c0392b"></a-sphere>
+  <a-sphere class="bot" bot position="5 1 -7" radius="0.5" color="#c0392b"></a-sphere>
+  <a-sphere class="bot" bot position="0 1 -9" radius="0.5" color="#c0392b"></a-sphere>
+  <a-sphere class="bot" bot position="-7 1 5" radius="0.5" color="#c0392b"></a-sphere>
+</a-scene>
+</body>
+</html>
